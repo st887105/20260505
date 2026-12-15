@@ -1,12 +1,15 @@
-// MOOCS v9.23.3 — 巢狀測驗確認繳交後接續下一章。
+// MOOCS v9.23.4 — 修正側欄測驗按鈕與目前影片章節的辨識。
 // 由使用者提供的 v9.8 原始檔修改；v9.11 依登入後的真實 DOM 與播放記錄修正。
 // 完整課程認列仍須由使用者核對，實測範圍見隨附觀察報告。
 // 僅操作既有頁面與正常播放器；不偽造可見狀態、學習紀錄或閒置訊號。
 // v9.22 — 新增：支援 YouTube 嵌入影片章節（強制靜音自動播放＋依平台停留時數認列），修正這類章節被當成「內容未載入」略過。承 v9.21 — 修正：是非題選項為圖片（○／✗）無文字導致測驗偵測不到選項、不作答；圖片選項改用索引標註給 AI；測驗背景也繼續作答。承 v9.20 — 關鍵：背景不再暫停，改為「靜音繼續播放／處理」(背景仍累積時數且避免閒置被踢回首頁)；修正背景被誤判略過；測驗讀取等待 90→180 秒。承 v9.19 — 強化：影片元素被 Vime 替換（失焦/重整後）時改為重新接手續看，不再放棄該章；完成等待 90→120 秒。承 v9.18 — 修正：巢狀影片用 Vime 播放器，改為「靜音＋Vime play API」才能自動起播（原生 play 被攔截/自動播放阻擋）。承 v9.17 — 修正：巢狀子章節其實多為「影片」，改為影片實播/PDF翻閱自動判斷。承 v9.16 — 新增「文件/巢狀」課程模式：PDF 閱讀＋單元內子章節逐一完成（獨立流程，不動原本影片/測驗邏輯）。承 v9.15 — 一門完成後自動回「我修的課」目錄，避免閒置 30 分鐘扣時。承 v9.14 — 新增「我修的課」全分頁掃描 + 勾選半自動依序完成（跨課程重新定位，維持離開即停的安全檢查）。承 v9.13 — 修正問卷簡答題(文字框)無法填寫導致問卷卡死；問卷一律選最上面選項；新增「掃描我修的課未完成」。承 v9.12.1 — 四項通用強化：①換章確認放寬(不卡慢速載入) ②章節/測驗/問卷標題辨識放寬 ③遇到無法辨識的題型就跳過並記錄、不中斷整場(新題型的實際作答仍由使用者自行判斷處理) ④測驗／問卷「讀取中」等待上限 20→90 秒並允許重按進入鈕(修正課後測驗/問卷被跳過)。
 (() => {
   'use strict';
-  if (location.origin !== 'https://moocs.moe.edu.tw' || !location.hash.includes('/learning/')) {
-    alert('請先登入並開啟 MOOCS 課程學習頁，再執行此程式。');
+  const learningRoute = /^#\/learning\/[^/?#]+/;
+  const enrolledRoute = /^#\/course\/my-learning(?:[/?]|$)/;
+  const getCourseHash = () => location.hash.match(learningRoute)?.[0];
+  if (location.origin !== 'https://moocs.moe.edu.tw' || (!getCourseHash() && !enrolledRoute.test(location.hash))) {
+    alert('請先登入並開啟「我修的課」或課程學習頁，再執行此程式。');
     return;
   }
   const prior = window.__moocs911?.root || window.__moocs910?.root || window.__moocs99?.root || window.__moocs98?.root || window.__moocs97?.root || window.__moocs96?.root;
@@ -22,7 +25,7 @@
   root.style.cssText = 'position:fixed;left:16px;top:100px;width:390px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);box-sizing:border-box;overflow:auto;z-index:2147483647;background:#151925;color:#eef2ff;border:1px solid #64748b;border-radius:12px;font:13px/1.5 system-ui;box-shadow:0 8px 30px #0008';
   root.innerHTML = `
     <div data-role="handle" tabindex="0" aria-label="拖曳視窗標題，或使用方向鍵移動" style="display:flex;align-items:center;gap:8px;justify-content:space-between;padding:12px;background:#26324b;cursor:move;touch-action:none;user-select:none;border-radius:12px 12px 0 0">
-      <strong>MOOCS v9.23.3 <small>拖曳此處移動</small></strong>
+      <strong>MOOCS v9.23.4 <small>拖曳此處移動</small></strong>
       <span style="display:flex;gap:4px"><button data-action="collapse" aria-expanded="true">縮合</button><button data-action="close" aria-label="關閉視窗">✕</button></span>
     </div><div data-role="body" style="padding:12px">
     <p>自動辨識影片、測驗及問卷。主觀問卷依你的指定選第一項。</p>
@@ -221,16 +224,16 @@
   }
   const choose = (selector, regex) => [...document.querySelectorAll(selector)].find(el => visible(el) && !el.disabled && regex.test(el.textContent.trim()));
   let courseURL = location.href;
-  let COURSE_HASH = location.hash.match(/^#\/learning\/[^/?]+/)?.[0];
+  let COURSE_HASH = getCourseHash();
   // v9.14：半自動跨課程時，於你主動進入新課後重新定位「目前這門課」。仍保留「離開課程就停」的安全檢查。
   function rescopeCourse() {
     courseURL = location.href;
-    COURSE_HASH = location.hash.match(/^#\/learning\/[^/?]+/)?.[0];
+    COURSE_HASH = getCourseHash();
     verifiedItem = null; activeItemKey = null; queue = [];
     renderQueue();
   }
   function ensureCourse() {
-    if (location.hash.match(/^#\/learning\/[^/?]+/)?.[0] !== COURSE_HASH) throw new Error(location.hash.startsWith('#/home') ? '已返回首頁，可能是平台閒置檢查或自行離開。請自行回到課程並核對平台提示；不自動重入或偽造活動。' : '已離開原課程，停止。');
+    if (!COURSE_HASH || getCourseHash() !== COURSE_HASH) throw new Error(location.hash.startsWith('#/home') ? '已返回首頁，可能是平台閒置檢查或自行離開。請自行回到課程並核對平台提示；不自動重入或偽造活動。' : '已離開原課程，停止。');
   }
   async function expand() {
     await platformReady();
@@ -324,6 +327,11 @@
   }
   async function scan() {
     if (running || scanning) return;
+    if (enrolledRoute.test(location.hash)) {
+      note('請按「掃描我修的課未完成」查看待修課程。');
+      return;
+    }
+    if (!COURSE_HASH && getCourseHash()) rescopeCourse();
     scanning = true;
     controller = new AbortController();
     try {
@@ -371,11 +379,12 @@
     for (const r of rows) {
       const tds = [...r.querySelectorAll('td')];
       const texts = tds.map(td => cleanText(td.textContent));
-      const name = texts.find(t => /\[.*\]/.test(t)) || texts.find((t, i) => i > 0 && t.length > 5 && !/,教育|科學|^從|^到|^\d+$/.test(t));
+      const nameElement = r.querySelector('.ml-table__course-name');
+      const name = cleanText(nameElement?.textContent || '') || texts.find(t => /\[.*\]/.test(t)) || texts.find((t, i) => i > 0 && t.length > 5 && !/,教育|科學|^從|^到|^\d+$/.test(t));
       const status = texts.find(t => /^(通過|進行中|未通過|未完成)$/.test(t));
       if (name && status && /進行中|未完成|未通過/.test(status)) {
-        const cell = tds.find(td => /\[.*\]/.test(td.textContent)) || tds.find(td => cleanText(td.textContent).slice(0, 30) === name.slice(0, 30)) || r;
-        out.push({ name: name.slice(0, 30), el: cell });
+        const entry = nameElement || tds.find(td => cleanText(td.textContent) === name) || r;
+        out.push({ name, el: entry });
       }
     }
     return { rows: rows.length, incomplete: out };
@@ -862,6 +871,7 @@
     throw new Error('已到測驗題數上限。');
   }
   const nestedRowSelector = 'li.syllabus__list-item';
+  const nestedHeaderSelector = 'mat-expansion-panel-header.course-node';
   const taskButtons = 'button,a,[role="button"]';
   const surveyEntry = /^(開始填寫|填寫問卷|開始問卷)$/;
   const retakeEntry = /^(重新測驗|再次測驗|重做測驗|重考|再測一次|重新作答|再次作答|繼續測驗|繼續作答)$/;
@@ -873,11 +883,12 @@
     const matches = el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' &&
       pattern.test(cleanText(el.textContent));
     return [...(taskCover()?.querySelectorAll(taskButtons) || [])].find(matches) ||
-      [...document.querySelectorAll(taskButtons)].find(el => !el.closest(nestedRowSelector) && matches(el));
+      [...document.querySelectorAll(taskButtons)].find(el =>
+        !el.closest(`${nestedRowSelector}, ${nestedHeaderSelector}`) && matches(el));
   }
   const quizAction = () => taskControl(quizEntry) || taskControl(retakeEntry);
 
-  const nestedHeaders = () => [...document.querySelectorAll('mat-expansion-panel-header.course-node')]
+  const nestedHeaders = () => [...document.querySelectorAll(nestedHeaderSelector)]
     .filter(header => visible(header) && header.closest('mat-expansion-panel'));
   const nestedRows = header => {
     const panel = header.closest('mat-expansion-panel');
@@ -892,6 +903,7 @@
     ['active', 'selected', 'current'].some(flag => syllabusFlag(el, flag)) ||
     el.matches('.active, .selected, [aria-selected="true"], [aria-current="true"], [aria-current="page"]'));
   const currentNestedRows = () => nestedHeaders().flatMap(nestedRows).filter(nestedSelected);
+  const activeTopic = header => header.closest('mat-expansion-panel')?.classList.contains('syllabus__topic--active');
 
   function nestedItemRow(item) {
     const header = nestedHeaders()[item.panelIndex];
@@ -900,11 +912,16 @@
     return row && nestedTitle(row) === item.title ? row : null;
   }
 
+  function matchesNestedSelection(item, row) {
+    if (!row || currentNestedRows().some(other => other !== row)) return false;
+    if (item.rowIndex !== -1) return nestedSelected(row);
+    return !nestedHeaders().some(header => header !== row && activeTopic(header));
+  }
+
   function assertNestedSelection(item) {
     stopped(); ensureCourse();
     const row = nestedItemRow(item);
-    const selected = currentNestedRows();
-    if (!row || selected.some(other => other !== row) || (item.rowIndex !== -1 && !nestedSelected(row))) {
+    if (!matchesNestedSelection(item, row)) {
       throw new Error('章節選取已變更，請核對目前畫面後再接續。');
     }
     return row;
@@ -965,13 +982,15 @@
     return null;
   }
 
-  async function openNestedItem(item) {
+  async function openNestedItem(item, wasActiveTopic) {
     await platformReady();
     const row = nestedItemRow(item);
     if (!row) throw new Error('章節已從課綱移除或改名，請重新掃描。');
     const previous = nestedContent(item, row);
-    const keepCurrent = nestedSelected(row) &&
-      (item.rowIndex !== -1 || previous?.matches === true) && previous?.matches !== false;
+    const alreadySelected = nestedSelected(row) && (item.rowIndex !== -1 || previous?.matches === true);
+    const keepActiveVideo = item.rowIndex === -1 && wasActiveTopic && activeTopic(row) &&
+      previous?.kind === 'video' && previous.node.readyState >= 2;
+    const keepCurrent = previous?.matches !== false && (alreadySelected || keepActiveVideo);
     if (!keepCurrent) {
       const target = rowLink(row);
       stopped(); ensureCourse();
@@ -981,10 +1000,8 @@
     let candidate = null, stableSince = 0;
     return waitFor(() => {
       const current = nestedItemRow(item);
-      const selected = currentNestedRows();
       const content = current && nestedContent(item, current);
-      if (!content || content.matches === false || selected.some(other => other !== current) ||
-          (item.rowIndex !== -1 && !nestedSelected(current))) {
+      if (!content || content.matches === false || !matchesNestedSelection(item, current)) {
         candidate = null;
         return false;
       }
@@ -1088,7 +1105,7 @@
     const units = nestedHeaders().map((header, panelIndex) => ({ panelIndex, unitTitle: nestedTitle(header) }));
     const selected = currentNestedRows();
     const resumeHeader = resume && selected.length === 1
-      ? selected[0].closest('mat-expansion-panel')?.querySelector('mat-expansion-panel-header.course-node')
+      ? selected[0].closest('mat-expansion-panel')?.querySelector(nestedHeaderSelector)
       : null;
     const resumePanel = nestedHeaders().indexOf(resumeHeader);
     const resumeRow = resumePanel >= 0 ? nestedRows(resumeHeader).indexOf(selected[0]) : -1;
@@ -1100,6 +1117,7 @@
       await platformReady();
       const header = nestedHeaders()[unit.panelIndex];
       if (!header || nestedTitle(header) !== unit.unitTitle) throw new Error('課綱順序已變更，請重新掃描。');
+      const wasActiveTopic = activeTopic(header);
       const panel = header.closest('mat-expansion-panel');
       if (!panel.classList.contains('mat-expanded') && header.getAttribute('aria-expanded') !== 'true') {
         header.click();
@@ -1114,7 +1132,7 @@
         phase = 'switching';
         note(`檢查章節：${title}`);
         try {
-          const content = await openNestedItem(item);
+          const content = await openNestedItem(item, wasActiveTopic);
           item.type = content.kind;
           const current = assertNestedSelection(item);
           if ((item.type === 'quiz' && completedItems.has(item.key)) ||
@@ -1155,6 +1173,11 @@
 
   async function run(userRequested = false) {
     if (running || scanning) return;
+    if (enrolledRoute.test(location.hash)) {
+      note('請先掃描未完成課程，再選擇要進入的課程。');
+      return;
+    }
+    if (!COURSE_HASH && getCourseHash()) rescopeCourse();
     const nestedCourse = nestedHeaders().some(header => {
       const panel = header.closest('mat-expansion-panel');
       return panel.querySelector(nestedRowSelector + ', .syllabus__list');
@@ -1230,7 +1253,7 @@
   }
   function diagnosticData() {
     return {
-      version: '9.23.3', phase, running, lastHeartbeat: new Date(lastHeartbeat).toISOString(), lastExecutionGap, log: [...history],
+      version: '9.23.4', phase, running, lastHeartbeat: new Date(lastHeartbeat).toISOString(), lastExecutionGap, log: [...history],
       selectedItemKeys: roster().filter(entry => rowSelected(entry.row)).map(entry => entry.key),
       completionEvidence: roster().map(entry => ({ key: entry.key, evidence: completionEvidence(entry), icons: [...(entry.row.closest('mat-expansion-panel') || entry.row).querySelectorAll('mat-icon')].map(el => ({ text: cleanText(el.textContent), title: el.getAttribute('title'), label: el.getAttribute('aria-label') })) })), backgroundAllowed: $('background').checked, pageHidden: document.hidden,
       activeItemKey, verifiedSource: verifiedItem?.source || '',
@@ -1247,7 +1270,7 @@
   function diagnose() { note(JSON.stringify(diagnosticData(), null, 2)); root.querySelector('details:last-of-type').open = true; }
   function download() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(diagnosticData(), null, 2)], { type: 'application/json;charset=utf-8' }));
-    const link = document.createElement('a'); link.href = url; link.download = 'moocs-v9.23.3-diagnostic.json';
+    const link = document.createElement('a'); link.href = url; link.download = 'moocs-v9.23.4-diagnostic.json';
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     note('已下載診斷。分享前請檢查章節標題及按鈕文字。');
   }
@@ -1260,5 +1283,6 @@
     if (actions[action]) Promise.resolve(actions[action](event.isTrusted)).catch(error => note(`停止：${error.message}`));
   });
   window.__moocs911 = { root, close };
-  scan().catch(error => note(`停止：${error.message}`));
+  if (COURSE_HASH) scan().catch(error => note(`停止：${error.message}`));
+  else note('請按「掃描我修的課未完成」查看待修課程。');
 })();

@@ -16,15 +16,15 @@
       name: '教育部磨課師',
       file: 'moocs.js',
       origin: 'https://moocs.moe.edu.tw',
-      course: /^#\/learning\/[^/?#]+/,
-      entry: 'https://moocs.moe.edu.tw/',
-      instruction: '請先在教育部磨課師進入要學習的課程。',
+      route: /^(?:#\/learning\/[^/?#]+|#\/course\/my-learning(?:[/?]|$))/,
+      entry: 'https://moocs.moe.edu.tw/moocs/#/course/my-learning',
+      instruction: '請先登入教育部磨課師，開啟「我修的課」或進入課程學習頁。',
     },
     {
       name: '特殊教育專業發展',
       file: 'specialedu.js',
       origin: 'https://specialeduelearning.moe.edu.tw',
-      course: /^#\/learning\/10000337(?:[/?]|$)/,
+      route: /^#\/learning\/10000337(?:[/?]|$)/,
       entry: 'https://specialeduelearning.moe.edu.tw/web/#/courses/10000337',
       instruction: '請先在「普特合作（教師篇）」按「已報名開始學習」。',
     },
@@ -43,7 +43,7 @@
   const lifecycle = new AbortController();
   let loading = false;
 
-  const matchesCourse = module => location.origin === module.origin && module.course.test(location.hash);
+  const matchesPage = module => location.origin === module.origin && module.route.test(location.hash);
 
   function showLink(message, href, label) {
     const link = document.createElement('a');
@@ -56,7 +56,7 @@
 
   async function launch(module) {
     if (loading) return;
-    if (!matchesCourse(module)) {
+    if (!matchesPage(module)) {
       showLink(module.instruction, module.entry, '開啟平台');
       return;
     }
@@ -79,7 +79,7 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const script = await response.text();
         if (lifecycle.signal.aborted) return;
-        if (!matchesCourse(module)) throw new Error('已離開課程學習頁');
+        if (!matchesPage(module)) throw new Error('已離開課程清單或學習頁');
         (0, eval)(script);
       }
       dialog.close();
@@ -96,7 +96,7 @@
     button.type = 'button';
     button.textContent = module.name;
     button.style.cssText = 'width:100%;border:1px solid #c7d3e3;border-radius:10px;padding:11px 13px;text-align:left;color:#203b61;background:#eef4fc;font:600 15px/1.4 system-ui;cursor:pointer;';
-    if (matchesCourse(module)) button.autofocus = true;
+    if (matchesPage(module)) button.autofocus = true;
     button.addEventListener('click', () => launch(module));
     choices.append(button);
   }
