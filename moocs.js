@@ -1,4 +1,4 @@
-// MOOCS v9.23.5 — 顯示影片停頓原因並從已選取的主章節接續。
+// MOOCS v9.23.6 — 從通過標準核對片尾的學習紀錄。
 // 由使用者提供的 v9.8 原始檔修改；v9.11 依登入後的真實 DOM 與播放記錄修正。
 // 完整課程認列仍須由使用者核對，實測範圍見隨附觀察報告。
 // 僅操作既有頁面與正常播放器；不偽造可見狀態、學習紀錄或閒置訊號。
@@ -25,7 +25,7 @@
   root.style.cssText = 'position:fixed;left:16px;top:100px;width:390px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);box-sizing:border-box;overflow:auto;z-index:2147483647;background:#151925;color:#eef2ff;border:1px solid #64748b;border-radius:12px;font:13px/1.5 system-ui;box-shadow:0 8px 30px #0008';
   root.innerHTML = `
     <div data-role="handle" tabindex="0" aria-label="拖曳視窗標題，或使用方向鍵移動" style="display:flex;align-items:center;gap:8px;justify-content:space-between;padding:12px;background:#26324b;cursor:move;touch-action:none;user-select:none;border-radius:12px 12px 0 0">
-      <strong>MOOCS v9.23.5 <small>拖曳此處移動</small></strong>
+      <strong>MOOCS v9.23.6 <small>拖曳此處移動</small></strong>
       <span style="display:flex;gap:4px"><button data-action="collapse" aria-expanded="true">縮合</button><button data-action="close" aria-label="關閉視窗">✕</button></span>
     </div><div data-role="body" style="padding:12px">
     <p>自動辨識影片、測驗及問卷。主觀問卷依你的指定選第一項。</p>
@@ -933,6 +933,19 @@
     return cleanText([row.textContent, ...labels].join(' '));
   }
 
+  const criteriaTab = () => choose('[role="tab"]', /^通過標準$/);
+
+  function criteriaRecordsChapter(title) {
+    const controls = criteriaTab()?.getAttribute('aria-controls');
+    const panel = controls && document.getElementById(controls);
+    if (!panel) return false;
+    const chapterName = cleanText(title).normalize('NFKC');
+    const candidates = [...panel.querySelectorAll('tr')].filter(row =>
+      cleanText(row.cells[0]?.textContent).normalize('NFKC') === chapterName);
+    return candidates.length === 1 &&
+      /^(已閱讀|已完成觀看|觀看完成)$/.test(cleanText(candidates[0].cells[2]?.textContent));
+  }
+
   function nestedRecorded(row, kind, cover = null) {
     const evidence = nestedEvidence(row);
     if (kind === 'quiz') {
@@ -948,7 +961,8 @@
       if (/未填寫|未提交|未送出|未完成/.test(evidence)) return false;
       return syllabusFlag(row, 'completed') || /已填寫|已提交|已送出|已完成問卷/.test(evidence);
     }
-    return syllabusFlag(row, 'completed') || videoRecorded(evidence);
+    return syllabusFlag(row, 'completed') || videoRecorded(evidence) ||
+      (kind === 'video' && criteriaRecordsChapter(nestedTitle(row)));
   }
 
   const youtubeFrame = () => [...document.querySelectorAll('iframe[src]')].find(frame =>
@@ -1023,15 +1037,32 @@
 
   async function waitNestedRecorded(item, capMs) {
     const deadline = Date.now() + capMs;
-    while (Date.now() < deadline) {
-      await foreground('等待平台標記完成');
-      if (nestedRecorded(assertNestedSelection(item), item.type)) {
-        note(`平台已標記完成：${item.title}`);
-        return true;
+    const tab = item.type === 'video' ? criteriaTab() : null;
+    const intro = tab?.closest('[role="tablist"]')?.querySelector('[role="tab"][aria-selected="true"]');
+    let openedCriteria = false;
+    try {
+      while (Date.now() < deadline) {
+        await foreground('等待平台標記完成');
+        if (nestedRecorded(assertNestedSelection(item), item.type)) {
+          note(`平台已標記完成：${item.title}`);
+          return true;
+        }
+        if (item.type === 'video') {
+          const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+          if (!openedCriteria && !document.hidden && tab?.isConnected && intro?.getAttribute('aria-selected') === 'true' &&
+              cleanText(intro.textContent) === '課程簡介' && remaining <= capMs / 1000 - 4) {
+            tab.click();
+            openedCriteria = true;
+          }
+          note(`「${item.title}」已播完，正在核對平台紀錄，最多再等 ${remaining} 秒。`);
+        }
+        await sleep(4000);
       }
-      await sleep(4000);
+      if (item.type === 'video') note(`「${item.title}」已播完，平台尚未顯示認列，保留待確認並接續下一章。`);
+      return false;
+    } finally {
+      if (openedCriteria && getCourseHash() === COURSE_HASH && intro.isConnected && tab.getAttribute('aria-selected') === 'true') intro.click();
     }
-    return false;
   }
 
   async function handleNestedMedia(item, content) {
@@ -1071,7 +1102,7 @@
           if (video.ended) {
             phase = 'checking-record';
             note(`「${name}」已播放完畢，等待平台認列。`);
-            return waitNestedRecorded(item, 120000);
+            return waitNestedRecorded(item, 24000);
           }
           if (video.playbackRate !== 1) video.playbackRate = 1;
           startRequested ||= !video.paused;
@@ -1289,7 +1320,7 @@
   }
   function diagnosticData() {
     return {
-      version: '9.23.5', phase, running, lastHeartbeat: new Date(lastHeartbeat).toISOString(), lastExecutionGap, log: [...history],
+      version: '9.23.6', phase, running, lastHeartbeat: new Date(lastHeartbeat).toISOString(), lastExecutionGap, log: [...history],
       selectedItemKeys: roster().filter(entry => rowSelected(entry.row)).map(entry => entry.key),
       completionEvidence: roster().map(entry => ({ key: entry.key, evidence: completionEvidence(entry), icons: [...(entry.row.closest('mat-expansion-panel') || entry.row).querySelectorAll('mat-icon')].map(el => ({ text: cleanText(el.textContent), title: el.getAttribute('title'), label: el.getAttribute('aria-label') })) })), backgroundAllowed: $('background').checked, pageHidden: document.hidden,
       activeItemKey, verifiedSource: verifiedItem?.source || '',
@@ -1306,7 +1337,7 @@
   function diagnose() { note(JSON.stringify(diagnosticData(), null, 2)); root.querySelector('details:last-of-type').open = true; }
   function download() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(diagnosticData(), null, 2)], { type: 'application/json;charset=utf-8' }));
-    const link = document.createElement('a'); link.href = url; link.download = 'moocs-v9.23.5-diagnostic.json';
+    const link = document.createElement('a'); link.href = url; link.download = 'moocs-v9.23.6-diagnostic.json';
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     note('已下載診斷。分享前請檢查章節標題及按鈕文字。');
   }
